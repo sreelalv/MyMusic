@@ -1,0 +1,75 @@
+services: 
+  navidrome:
+    image: navidrome/navidrome:latest
+    container_name: navidrome
+    user: 1000:1000 # must own the data folder and be able to read music folder(s). See Permissions below
+    ports:
+      - "4533:4533"
+    restart: unless-stopped
+    environment:
+      # Optional: put your config options customization here. Examples:
+      ND_LOGLEVEL: debug
+    volumes:
+      - ./navi_data:/data
+      - ./slskd/downloads:/music:ro
+
+  downtify:
+    container_name: downtify
+    image: ghcr.io/henriquesebastiao/downtify:latest
+    user: 1000:1000
+    restart: unless-stopped
+    networks:
+      - music-app
+      - downtify-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '8000:8000'
+    volumes:
+      - ./slskd/downloads:/downloads
+      - ./downtify_data:/data
+    environment:
+      DATABASE_URL: postgresql://downtify:${POSTGRES_PASSWORD:-downtify}@postgres:5432/downtify
+
+  postgres:
+    container_name: downtify-postgres
+    image: 'postgres:17-alpine'
+    restart: unless-stopped
+    networks:
+      - downtify-net
+    environment:
+      POSTGRES_USER: downtify
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-downtify}
+      POSTGRES_DB: downtify
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U downtify -d downtify']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  slskd:
+    image: slskd/slskd
+    container_name: slskd
+    user: "1000:1000"
+    networks:
+      - music-app
+    ports:
+      - "5030:5030"
+      - "5031:5031"
+      - "50300:50300"
+    environment:
+      - SLSKD_REMOTE_CONFIGURATION=true
+    volumes:
+      - ./slskd:/app
+    restart: always
+
+networks:
+  music-app:
+    driver: bridge
+  downtify-net:
+    driver: bridge
+
